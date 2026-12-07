@@ -1,0 +1,18 @@
+name: CI
+on:
+  push: { branches: [main] }
+  pull_request:
+permissions: { contents: read }
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Testler
+        run: docker compose run --build --rm test
+      - name: Postman koleksiyonu
+        run: docker compose run --build --rm newman
+      - name: Hata günlüğü
+        if: failure()
+        run: docker compose logs --tail 100
