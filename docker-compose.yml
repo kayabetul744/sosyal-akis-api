@@ -1,0 +1,70 @@
+services:
+  api:
+    build: .
+    ports: ["8080:8080"]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
+      interval: 2s
+      retries: 60
+    environment:
+      DATABASE_URL: postgres://akis:akis@postgres:5432/akis
+      REDIS_ADDR: redis:6379
+      ALLOW_CACHE_BYPASS: "1" # yalnızca yerel ölçüm için
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+
+  postgres:
+    image: postgres:16-alpine
+    environment: { POSTGRES_USER: akis, POSTGRES_PASSWORD: akis, POSTGRES_DB: akis }
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "akis"]
+      interval: 2s
+      retries: 30
+
+  redis:
+    image: redis:7-alpine
+    command: redis-server --maxmemory 256mb --maxmemory-policy allkeys-lru
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      retries: 30
+
+  # docker compose run --rm test
+  test:
+    image: golang:1.24-alpine
+    profiles: [test]
+    working_dir: /src
+    volumes: [".:/src", "gomod:/go/pkg/mod", "gobuild:/root/.cache/go-build"]
+    environment:
+      CGO_ENABLED: "0"
+      TEST_DATABASE_URL: postgres://akis:akis@postgres:5432/akis
+      TEST_REDIS_ADDR: redis:6379
+    command: go test -count=1 -v ./...
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+
+  # docker compose run --rm newman
+  newman:
+    image: postman/newman:6-alpine
+    profiles: [test]
+    volumes: ["./postman:/etc/newman"]
+    command: run akis.postman_collection.json --env-var baseUrl=http://api:8080
+    depends_on:
+      api: { condition: service_healthy }
+
+  # docker compose run --rm bench
+  bench:
+    build: .
+    profiles: [test]
+    command: bench
+    environment:
+      DATABASE_URL: postgres://akis:akis@postgres:5432/akis
+      API_URL: http://api:8080
+    depends_on:
+      api: { condition: service_healthy }
+
+volumes:
+  gomod:
+  gobuild:

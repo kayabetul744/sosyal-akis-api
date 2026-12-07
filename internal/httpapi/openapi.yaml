@@ -1,0 +1,138 @@
+openapi: 3.0.3
+info:
+  title: Sosyal Akış API
+  version: 1.0.0
+  description: Takip edilen kişilerin gönderilerini Redis önbellekli bir akışta sunar.
+servers:
+  - url: http://localhost:8080
+tags:
+  - name: Akış
+  - name: Gönderiler
+  - name: Kullanıcılar
+paths:
+  /v1/feed:
+    get:
+      tags: [Akış]
+      summary: Akışın bir sayfasını getirir
+      parameters:
+        - $ref: '#/components/parameters/User'
+        - { name: cursor, in: query, description: Önceki yanıttaki next_cursor, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+      responses:
+        '200':
+          description: Yeniden eskiye gönderiler
+          headers:
+            X-Cache:
+              description: HIT Redis, MISS PostgreSQL ve ısıtma, BYPASS önbelleksiz
+              schema: { type: string, enum: [HIT, MISS, BYPASS] }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Page' }
+        '401': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /v1/posts:
+    post:
+      tags: [Gönderiler]
+      summary: Gönderi yayınlar ve akışlara dağıtır
+      parameters: [{ $ref: '#/components/parameters/User' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [body]
+              properties: { body: { type: string, minLength: 1, maxLength: 500 } }
+      responses:
+        '201':
+          description: Oluşturuldu
+          content: { application/json: { schema: { $ref: '#/components/schemas/Post' } } }
+        '404': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /v1/posts/{id}/like:
+    put:
+      tags: [Gönderiler]
+      summary: Gönderiyi beğenir (tekrarı etkisizdir)
+      parameters:
+        - $ref: '#/components/parameters/User'
+        - $ref: '#/components/parameters/ID'
+      responses:
+        '204': { description: Beğenildi }
+        '404': { $ref: '#/components/responses/Error' }
+  /v1/users:
+    post:
+      tags: [Kullanıcılar]
+      summary: Kullanıcı oluşturur
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username]
+              properties: { username: { type: string, minLength: 3, maxLength: 30 } }
+      responses:
+        '201':
+          description: Oluşturuldu
+          content: { application/json: { schema: { $ref: '#/components/schemas/User' } } }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /v1/following/{id}:
+    parameters:
+      - $ref: '#/components/parameters/User'
+      - $ref: '#/components/parameters/ID'
+    put:
+      tags: [Kullanıcılar]
+      summary: Takip eder
+      responses:
+        '204': { description: Takip ediliyor }
+        '404': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [Kullanıcılar]
+      summary: Takibi bırakır
+      responses:
+        '204': { description: Takip edilmiyor }
+components:
+  parameters:
+    User:
+      name: X-User-ID
+      in: header
+      required: true
+      description: İsteği yapan kullanıcı; API geçidi ekler
+      schema: { type: integer, format: int64 }
+    ID:
+      name: id
+      in: path
+      required: true
+      schema: { type: integer, format: int64 }
+  responses:
+    Error:
+      description: Hata
+      content:
+        application/json:
+          schema:
+            type: object
+            properties: { error: { type: string } }
+  schemas:
+    User:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        username: { type: string }
+        followers: { type: integer }
+        created_at: { type: string, format: date-time }
+    Post:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        author_id: { type: integer, format: int64 }
+        author: { type: string }
+        body: { type: string }
+        likes: { type: integer }
+        created_at: { type: string, format: date-time }
+    Page:
+      type: object
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/Post' } }
+        next_cursor: { type: string, nullable: true }
